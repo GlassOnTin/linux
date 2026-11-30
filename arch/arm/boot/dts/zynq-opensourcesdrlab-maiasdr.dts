@@ -1,0 +1,127 @@
+/*
+ * OpenSource SDRLab / PlutoSky R2 (Z7020/AD9361 LVDS) - Maia SDR
+ *
+ * SPDX-License-Identifier: GPL-2.0
+ */
+/dts-v1/;
+#include "zynq-pluto-sdr-revc.dts"
+#include "zynq-pluto-sdr-maiasdr.dtsi"
+
+/* Remove ADALM-Pluto Rev.C nodes not present in the OpenSource SDRLab FPGA design. */
+&amba {
+	/delete-node/ spi@7C430000;
+	/delete-node/ axi-tdd-0@7C440000;
+	/delete-node/ iio_axi_tdd_0@0;
+};
+
+&gpio0 {
+	/delete-node/ clock_extern_en;
+	/delete-node/ clock_internal_en;
+};
+
+/ {
+	model = "OpenSource SDRLab (Z7020/AD9361)";
+	/delete-node/ one-bit-adc-dac@0;
+
+	memory {
+		device_type = "memory";
+		reg = <0x00000000 0x40000000>;
+	};
+
+	aliases {
+		ethernet0 = &gem0;
+		serial0 = &uart1;
+		mmc0 = &sdhci0;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+		led0 {
+			label = "led0:yellow";
+			gpios = <&gpio0 7 0>;
+			linux,default-trigger = "heartbeat";
+		};
+	};
+
+	gpio_keys {
+		compatible = "gpio-keys";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		button {
+			interrupt-parent = <&gpio0>;
+			interrupts = <10 IRQ_TYPE_EDGE_FALLING>;
+			label = "Button";
+			linux,code = <BTN_MISC>;
+		};
+	};
+};
+
+/* Keep QSPI Linux partition within lower 16 MiB (0x200000 + 0x0E00000 = 0x1000000)
+   to match stock U-Boot environment and avoid 4-byte addressing hazards on W25Q256. */
+&primary_flash {
+	partition@qspi-linux {
+		label = "qspi-linux";
+		reg = <0x200000 0x0E00000>;
+	};
+};
+
+/* OpenSource SDRLab wires AD9361 in LVDS mode on Bank 13 and uses 1R1T for Maia SDR. */
+&adc0_ad9364 {
+	compatible = "adi,ad9361";
+	/delete-property/ adi,full-port-enable;
+	/delete-property/ adi,swap-ports-enable;
+	/delete-property/ adi,digital-interface-tune-fir-disable;
+	/delete-property/ adi,2rx-2tx-mode-enable;
+
+	adi,lvds-mode-enable;
+	adi,lvds-bias-mV = <150>;
+	adi,lvds-rx-onchip-termination-enable;
+	adi,rx-data-delay = <4>;
+	adi,tx-fb-clock-delay = <7>;
+	adi,tx-data-delay = <9>;
+	adi,digital-interface-tune-skip-mode = <1>; /* tune RX, skip TX */
+};
+
+&cf_ad9364_dac_core_0 {
+	compatible = "adi,axi-ad9364-dds-6.00.a";
+};
+
+/* GEM0 routed via EMIO to PL Xilinx GMII-to-RGMII core (MDIO addr 8) + RTL8211F (MDIO addr 1). */
+&gem0 {
+	status = "okay";
+	phy-handle = <&phy0>;
+	phy-mode = "rgmii-rxid";
+	xlnx,has-mdio = <0x1>;
+	gmii2rgmii-phy-handle = <&gmii_to_rgmii_0>;
+
+	phy0: phy@1 {
+		compatible = "ethernet-phy-id011c.c916";
+		device_type = "ethernet-phy";
+		reg = <0x1>;
+	};
+
+	gmii_to_rgmii_0: gmiitorgmii@8 {
+		compatible = "xlnx,gmii-to-rgmii-1.0";
+		reg = <0x8>;
+		phy-handle = <&phy0>;
+	};
+};
+
+&uart1 {
+	u-boot,dm-pre-reloc;
+	status = "okay";
+};
+
+&sdhci0 {
+	status = "okay";
+	xlnx,has-cd = <0x0>;
+	xlnx,has-power = <0x0>;
+	xlnx,has-wp = <0x0>;
+};
+
+&usb0 {
+	status = "okay";
+	dr_mode = "otg";
+	xlnx,phy-reset-gpio = <&gpio0 46 0>;
+};
